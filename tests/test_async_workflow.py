@@ -451,10 +451,11 @@ def test_download_failed_becomes_final_after_retries(env):
     assert _download_failed_run(g, iri, "F1")["status"] == workflow.DOWNLOAD_FAILED
     r = g.monitor(["F1"])["F1"]                                    # retry 1 fails again
     assert r["status"] == workflow.DOWNLOAD_FAILED and r["transfer_retries"] == 1
-    assert "retry 2/2" in r["message"]
+    assert "run retries used 1/2; last retry with" in r["message"]
+    assert "the run ends final_download_failed" in r["message"]
     r = g.monitor(["F1"])["F1"]                                    # retry 2 fails: give up
     assert r["status"] == workflow.FINAL_DOWNLOAD_FAILED and r["plugin_status"] == "finished"
-    assert "gave up after 2 retries" in r["message"]
+    assert "gave up after 2 run retries" in r["message"]
     gets = len(https.gets)
     assert g.monitor(["F1"])["F1"]["status"] == workflow.FINAL_DOWNLOAD_FAILED
     assert len(https.gets) == gets                                 # no more attempts

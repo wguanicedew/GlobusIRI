@@ -324,7 +324,7 @@ def test_https_get_retries_404_until_file_appears(tmp_path):
 
 def test_https_get_gives_up_after_retries(tmp_path):
     c = make_https(tmp_path, [FakeResponse(404, text=GLOBUS_404)] * 2, retry_attempts=2)
-    with pytest.raises(RemoteError, match="failed 2 times"):
+    with pytest.raises(RemoteError, match="failed 2 tries"):
         c.get("/x/result.txt", tmp_path / "result.txt")
     assert len(c.session.calls) == 2
 

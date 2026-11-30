@@ -74,9 +74,9 @@ class GlobusHttpsClient:
             except RemoteError as exc:
                 if attempt >= self.retry_attempts:
                     if self.retry_attempts > 1:
-                        raise RemoteError(f"{exc} (failed {attempt} times)", status=exc.status) from None
+                        raise RemoteError(f"{exc} (failed {attempt} tries)", status=exc.status) from None
                     raise
-                log.warning("HTTPS %s %s failed (attempt %d/%d): %s; retrying in %ss",
+                log.warning("HTTPS %s %s failed (try %d/%d of this request): %s; retrying in %ss",
                             what, url, attempt, self.retry_attempts, str(exc).splitlines()[0][:200], self.retry_sleep)
                 time.sleep(self.retry_sleep)
 

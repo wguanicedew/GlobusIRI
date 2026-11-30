@@ -671,10 +671,13 @@ def _finish_transfer_failed(config, state, status, message):
     done = int(state.data.get("transfer_retries", 0))
     if done >= config.transfer_retries:
         status = FINAL[status]
-        message += f"; gave up after {done} retr{'y' if done == 1 else 'ies'}"
+        message += f"; gave up after {done} run retr{'y' if done == 1 else 'ies'}"
     else:
-        message += (f"; retry {done + 1}/{config.transfer_retries} with: globusiri monitor {state.run_id} "
-                    f"(a pass over all runs retries it after {config.transfer_retry_interval}s)")
+        last = done + 1 == config.transfer_retries
+        message += (f"; run retries used {done}/{config.transfer_retries}; "
+                    f"{'last retry' if last else 'retry'} with: globusiri monitor {state.run_id} "
+                    f"(a pass over all runs retries it after {config.transfer_retry_interval}s)"
+                    + (f"; if it fails too, the run ends {FINAL[status]}" if last else ""))
     state.finish(status, message)
     return status
 
