@@ -339,7 +339,10 @@ With `--resume`, steps already marked `done` are skipped, and failed steps are r
 
 Before any step runs, `run` validates the tokens the job requires, exactly as
 `validate --job` does. If any check fails, the run stops before anything is transferred or
-submitted. `--no-validate` skips this check.
+submitted. `--no-validate` (alias `--skip-validate`) skips this check, which is useful when you
+have just run `globusiri validate` yourself. The same flag (and alias) is accepted by
+`submit`, `job submit`, `e2e stagein`/`stageout` and `<kind> refresh`. Validation runs once
+per run (its first step), not before every step.
 
 `--stagein-manifest` and `--stageout-manifest` override the job file's E2E manifests for this
 run only. They also turn on `staging.e2e.enabled` for the run, so the E2E token is then
@@ -392,7 +395,7 @@ These run the same steps as `run`, without ever waiting on a transfer or a job. 
 
 | Step | Pass starts it | Pass checks | Done when |
 |---|---|---|---|
-| validate | always (unless `--no-validate`) | — | the tokens the job needs pass |
+| validate | always (unless `--no-validate` / `--skip-validate`) | — | the tokens the job needs pass |
 | e2e_stagein | `staging.e2e.enabled` and stage-in files | Globus task status | every task `SUCCEEDED` |
 | upload | after stage-in | — | `executable_batch` and the input archive uploaded, `executable_batch` is 0755 |
 | submit | after upload | — | IRI returned a job ID |

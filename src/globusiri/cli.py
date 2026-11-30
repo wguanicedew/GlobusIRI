@@ -500,7 +500,7 @@ def build_parser():
         t.add_argument("--all", action="store_true", help="every site")
         t.add_argument("--min-lifetime", help="skip if the current token lives longer than this (e.g. 6h)")
         t.add_argument("--upload-to-panda", action="store_true", help="also upload to the PanDA secret if it changed")
-        t.add_argument("--no-validate", action="store_true", help="skip the IRI validation call after refresh")
+        t.add_argument("--no-validate", "--skip-validate", action="store_true", help="skip the IRI validation call after refresh")
         for action, helptext in (("upload_to_panda", "access token -> PanDA user secret"),
                                  ("download_from_panda", "PanDA user secret -> access token file"),
                                  ("status", "offline: files, permissions, expiry")):
@@ -541,7 +541,7 @@ def build_parser():
                                     "(default: SRC's basename)")
                 t.add_argument("--sync-level", choices=["exists", "size", "mtime", "checksum"])
                 t.add_argument("--run-id", help="run ID of this transfer (default: generated)")
-                t.add_argument("--no-validate", action="store_true", help="skip the e2e token validation")
+                t.add_argument("--no-validate", "--skip-validate", action="store_true", help="skip the e2e token validation")
                 t.add_argument("--no-wait", action="store_true",
                                help="submit and return; `globusiri monitor` (or the daemon) checks the transfer")
             t = gs.add_parser("cleanup", parents=[common],
@@ -573,7 +573,8 @@ def build_parser():
     t.add_argument("--set", action="append", metavar="KEY=VALUE", help="override a job key, e.g. resources.n_node=4")
     t.add_argument("--input", action="append", metavar="NAME=LOCAL", help="add/override an input file")
     t.add_argument("--dry-run", action="store_true", help="print the rendered script and job_spec only")
-    t.add_argument("--no-validate", action="store_true")
+    t.add_argument("--no-validate", "--skip-validate", action="store_true",
+                   help="skip the token validation step (e.g. after running `globusiri validate`)")
     t = gs.add_parser("status", parents=[common], help="job state")
     t.add_argument("site", metavar="SITE")
     t.add_argument("job_id", metavar="JOB_ID")
@@ -617,7 +618,8 @@ def build_parser():
     s.add_argument("--set", action="append", metavar="KEY=VALUE")
     s.add_argument("--stagein-manifest")
     s.add_argument("--stageout-manifest")
-    s.add_argument("--no-validate", action="store_true")
+    s.add_argument("--no-validate", "--skip-validate", action="store_true",
+                   help="skip the token validation step (e.g. after running `globusiri validate`)")
     s.add_argument("--no-wait", action="store_true")
     s.add_argument("--interval", type=int, default=60, help="job poll interval in seconds")
 
@@ -632,7 +634,8 @@ def build_parser():
     s.add_argument("--input", action="append", metavar="NAME=LOCAL", help="add/override an input file")
     s.add_argument("--stagein-manifest")
     s.add_argument("--stageout-manifest")
-    s.add_argument("--no-validate", action="store_true")
+    s.add_argument("--no-validate", "--skip-validate", action="store_true",
+                   help="skip the token validation step (e.g. after running `globusiri validate`)")
     s.add_argument("--max-attempts", type=int, default=5,
                    help="passes a step may fail with a transient error before the run fails (default 5)")
     s.add_argument("--json", action="store_true")

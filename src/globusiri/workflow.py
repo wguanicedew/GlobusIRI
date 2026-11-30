@@ -392,7 +392,7 @@ def _poll_tasks(ctx, step, key="task_ids"):
 
 def _step_validate(ctx):
     if not ctx.state.data.get("options", {}).get("validate", True):
-        ctx.state.set("validate", "skipped", reason="--no-validate")
+        ctx.state.set("validate", "skipped", reason="--no-validate/--skip-validate")
         return True
     kinds = ["e2e"] if ctx.state.data.get("kind") == TRANSFER else ("iri", "https", "e2e")
     checks = validate(ctx.config, job=ctx.job, kinds=kinds)
