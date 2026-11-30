@@ -157,7 +157,9 @@ class MissingChecker:
         if kind == "missing":
             why = f"directory {parent} does not exist (IRI ls: {value})"
         elif kind == "ok" and value and base not in value:
-            why = f"not in IRI ls of {parent} ({len(value)} entries)"
+            names = sorted(value)
+            shown = ", ".join(names[:10]) + (f", ... ({len(names)} in all)" if len(names) > 10 else "")
+            why = f"not in IRI ls of {parent}, which lists: {shown}"
         if why:
             self.missing[path] = why
         return why

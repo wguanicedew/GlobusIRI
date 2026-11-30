@@ -485,7 +485,7 @@ def test_download_of_file_missing_on_hpc_fails_final_at_once(env):
     r = _download_failed_run(g, iri, "F2")
     assert r["status"] == workflow.FINAL_DOWNLOAD_FAILED and r["plugin_status"] == "finished"
     assert "not retried" in r["message"] and "result.txt does not exist on the HPC" in r["message"]
-    assert "not in IRI ls of" in r["message"]
+    assert "not in IRI ls of" in r["message"] and "which lists: F2_stderr.txt, F2_stdout.txt, executable_batch" in r["message"]
     assert iri.ls_calls and iri.ls_calls[0].endswith("/F2")
     assert list(r["steps"]["https_stageout"]["missing"]) == [iri.ls_calls[0] + "/result.txt"]
     assert [t for t in https.tries if t[0] == "result.txt"] == [("result.txt", 1)]  # one try, then ls
