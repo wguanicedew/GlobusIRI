@@ -12,12 +12,15 @@
 Remote paths are HPC mount paths; the client maps them through the site's https.path_map.
 """
 
+import logging
 import os
 import posixpath
 from pathlib import Path
 
-from ..errors import GlobusIriError
+from ..errors import GlobusIriError, LoginRequired, RemoteError
 from ..jobs import stdio_paths_from_job
+
+log = logging.getLogger("globusiri.https_staging")
 
 
 def stagein(https, local_files, remote_dir, *, iri=None, site=None, mkdir=False, executable=None):
@@ -44,8 +47,12 @@ def stagein(https, local_files, remote_dir, *, iri=None, site=None, mkdir=False,
     return done
 
 
-def stageout(https, remote_files, local_dir, *, skip_existing=True):
-    """Download remote files into local_dir. Returns {remote: local or 'skipped'}."""
+def stageout(https, remote_files, local_dir, *, skip_existing=True, missing_check=None):
+    """Download remote files into local_dir. Returns {remote: local or 'skipped'}.
+
+    With ``missing_check`` (a MissingChecker), a file is first tried once; if that fails, the
+    check runs at once: a file that is not on the HPC raises FileMissingOnHpc without further
+    tries, any other file gets the client's usual retries."""
     local_dir = Path(local_dir)
     local_dir.mkdir(parents=True, exist_ok=True)
     result = {}
@@ -54,7 +61,20 @@ def stageout(https, remote_files, local_dir, *, skip_existing=True):
         if skip_existing and dest.exists():
             result[remote] = "skipped"
             continue
-        https.get(remote, dest)
+        if missing_check is None:
+            https.get(remote, dest)
+        else:
+            try:
+                https.get(remote, dest, attempts=1)
+            except LoginRequired:
+                raise
+            except RemoteError as exc:
+                why = missing_check(remote)
+                if why:
+                    raise FileMissingOnHpc(f"{remote} does not exist on the HPC ({why}); not retried. "
+                                           f"HTTPS: {str(exc).splitlines()[0][:200]}", status=exc.status) from None
+                log.warning("GET %s failed, but IRI ls shows the file (or cannot tell); retrying", remote)
+                https.get(remote, dest)
         os.chmod(dest, 0o644)
         result[remote] = str(dest)
     return result
@@ -70,7 +90,8 @@ def job_stdio_paths(job_report, site, run_id=None):
     return [p for p in (out, err) if p]
 
 
-def stageout_job_logs(https, job_report, site, local_dir, *, run_id=None, extra_files=(), skip_existing=True):
+def stageout_job_logs(https, job_report, site, local_dir, *, run_id=None, extra_files=(), skip_existing=True,
+                      missing_check=None):
     """Download a job's stdout/stderr (+ extra files relative to the run dir)."""
     remote = job_stdio_paths(job_report, site, run_id)
     if run_id:
@@ -80,7 +101,72 @@ def stageout_job_logs(https, job_report, site, local_dir, *, run_id=None, extra_
     results = {}
     for path in remote:
         try:
-            results.update(stageout(https, [path], local_dir, skip_existing=skip_existing))
+            results.update(stageout(https, [path], local_dir, skip_existing=skip_existing,
+                                    missing_check=missing_check))
         except GlobusIriError as exc:
             results[path] = f"error: {exc}"
     return results
+
+
+def _entry_names(listing):
+    """Base names of the entries in an IRI ls result. The facilities wrap the entries
+    differently ({"output": [...]}, a task result, a bare list), so every dict with a
+    "name" (or "path") anywhere in the result counts as an entry."""
+    names = set()
+    stack = [listing]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, dict):
+            name = item.get("name") or item.get("path")
+            if isinstance(name, str) and name:
+                names.add(posixpath.basename(name.rstrip("/")))
+            stack.extend(v for v in item.values() if isinstance(v, (dict, list)))
+        elif isinstance(item, list):
+            stack.extend(item)
+    return names
+
+
+def _is_missing_error(exc):
+    return exc.status == 404 or "no such file" in str(exc).lower()
+
+
+class FileMissingOnHpc(RemoteError):
+    """A download whose file IRI ls shows is not on the HPC; retrying cannot help."""
+
+
+class MissingChecker:
+    """Callable path -> reason if the file is definitely not on the HPC, else None.
+
+    Checked with IRI ls of the file's directory (stat is not implemented at every facility);
+    each directory is listed once. Definitely missing: the directory does not exist, or it
+    lists entries but not the file. Anything inconclusive (ls failed, the listing is empty or
+    unreadable, the IRI client cannot be made) is None, so the caller keeps retrying.
+    ``missing`` collects {path: reason} of the files found missing."""
+
+    def __init__(self, iri_factory, resource_id_for):
+        self._iri_factory, self._rid = iri_factory, resource_id_for
+        self._listings = {}
+        self.missing = {}
+
+    def __call__(self, path):
+        parent, base = posixpath.split(path.rstrip("/"))
+        if parent not in self._listings:
+            self._listings[parent] = self._list(parent, path)
+        kind, value = self._listings[parent]
+        why = None
+        if kind == "missing":
+            why = f"directory {parent} does not exist (IRI ls: {value})"
+        elif kind == "ok" and value and base not in value:
+            why = f"not in IRI ls of {parent} ({len(value)} entries)"
+        if why:
+            self.missing[path] = why
+        return why
+
+    def _list(self, parent, path):
+        try:
+            return "ok", _entry_names(self._iri_factory().ls(parent, resource_id=self._rid(path), show_hidden=True))
+        except RemoteError as exc:
+            return ("missing" if _is_missing_error(exc) else "unknown"), str(exc).splitlines()[0][:200]
+        except Exception as exc:  # never let the check itself break the download
+            log.warning("IRI ls %s: %s", parent, exc)
+            return "unknown", str(exc)

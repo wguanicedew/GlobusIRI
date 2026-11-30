@@ -40,7 +40,7 @@ import yaml
 
 from . import cleanup as cleanup_mod
 from . import jobs, services
-from .errors import ConfigError, JobFailed, RequestRejected, ValidationFailed
+from .errors import ConfigError, GlobusIriError, JobFailed, RequestRejected, ValidationFailed
 from .jobfile import resolve_job
 from .runindex import RunIndex
 from .runlog import run_log_path, run_logging
@@ -485,21 +485,38 @@ def _step_https_stageout(ctx):
     h = ctx.job.https_stageout
     files = h.get("files") or []
     local_dir = download_dir(ctx.config, ctx.job, ctx.run_id)
+    # a failed GET is checked with IRI ls at once: a file not on the HPC is not retried
+    log_root = ctx.site.remote_log_dir(ctx.run_id).rstrip("/") + "/"
+    check = https_staging.MissingChecker(
+        lambda: ctx.iri,
+        lambda p: ctx.site.log_dir_resource_id if p.startswith(log_root) else ctx.site.work_dir_resource_id)
     if h.get("stdout_stderr"):
         res = https_staging.stageout_job_logs(ctx.https, ctx.report, ctx.site, local_dir, run_id=ctx.run_id,
-                                              extra_files=files)
+                                              extra_files=files, missing_check=check)
     else:
         remote_dir = _submission(ctx).remote_dir
-        res = https_staging.stageout(ctx.https, [posixpath.join(remote_dir, f) for f in files], local_dir)
+        res = {}
+        for path in (posixpath.join(remote_dir, f) for f in files):
+            try:
+                res.update(https_staging.stageout(ctx.https, [path], local_dir, missing_check=check))
+            except GlobusIriError as exc:
+                res[path] = f"error: {exc}"
     # files downloaded by an earlier pass stay "skipped" (already here) on a retry
     previous = ctx.state.step("https_stageout").get("files") or {}
     res = {k: (previous[k] if v == "skipped" and k in previous and not str(previous[k]).startswith("error") else v)
            for k, v in res.items()}
     errors = {k: v for k, v in res.items() if str(v).startswith("error")}
+    missing = {k: v for k, v in check.missing.items() if k in errors}
     # failed downloads do not stop the run: later steps go on, and the run ends download_failed
-    ctx.state.set("https_stageout", "done" if not errors else "failed", files=res)
+    # (final_download_failed at once if a file does not exist on the HPC at all)
+    extra = {"missing": missing} if missing else {}
+    ctx.state.set("https_stageout", "done" if not errors else "failed", files=res, **extra)
+    if not missing:
+        ctx.state.step("https_stageout").pop("missing", None)
     for remote, local in res.items():
         ctx.echo(f"  download {remote} -> {local}")
+    for remote, why in missing.items():
+        ctx.echo(f"  {remote}: does not exist on the HPC: {why}")
     return True
 
 
@@ -630,8 +647,14 @@ def _advance_locked(config, state, job, site, *, echo, raise_errors):
     final = _final(ctx)
     if final == jobs.FINISHED and state.step("https_stageout").get("status") == "failed":
         bad = [r for r, v in (state.step("https_stageout").get("files") or {}).items() if str(v).startswith("error")]
-        status = _finish_transfer_failed(config, state, DOWNLOAD_FAILED,
-                                         f"job finished, but {len(bad)} download(s) failed: {', '.join(bad)}")
+        missing = state.step("https_stageout").get("missing") or {}
+        message = f"job finished, but {len(bad)} download(s) failed: {', '.join(bad)}"
+        if missing:  # the files are not on the HPC: retrying cannot help
+            status = FINAL_DOWNLOAD_FAILED
+            reasons = "; ".join(f"{p} does not exist on the HPC ({why})" for p, why in missing.items())
+            state.finish(status, f"{message}; not retried: {reasons}")
+        else:
+            status = _finish_transfer_failed(config, state, DOWNLOAD_FAILED, message)
         echo(f"run {state.run_id} {status}: {len(bad)} file(s) not downloaded")
     elif final == jobs.FINISHED:
         state.finish(FINISHED)

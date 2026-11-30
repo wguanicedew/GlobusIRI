@@ -428,6 +428,15 @@ without run IDs, and the `daemon`, retry each such run once `defaults.transfer_r
 form of `monitor` retries it after that. `submit --resume RUN_ID` still reopens it by hand, and
 starts the count again.
 
+Each file is first downloaded with a single try. If that fails, IRI `ls` of the file's
+directory runs at once (IRI `stat` is not implemented at every site). If the file is not on the
+HPC (the directory does not exist, or it lists other entries but not the file), retrying cannot
+help: the file is not tried again, and if the job finished the run becomes
+`final_download_failed` at once. The message says `not retried: <path> does not exist on the
+HPC (...)`, and the step records the files under `missing`. If the file is listed (the
+collection is only behind), or `ls` fails or returns nothing, the download gets the usual
+retries (3 tries, 10s apart, then the run retries above).
+
 ```bash
 globusiri runs --status download_failed          # which runs are missing files
 globusiri monitor 20261117-100957-d231ec         # download the missing files again now

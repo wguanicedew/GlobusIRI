@@ -89,7 +89,7 @@ class FakeHttps:
     def put(self, local, remote):
         self.puts.append((str(local), remote))
 
-    def get(self, remote, local):
+    def get(self, remote, local, **kw):
         self.gets.append(remote)
         from pathlib import Path
 

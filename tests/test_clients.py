@@ -334,3 +334,11 @@ def test_https_token_errors_not_retried(tmp_path):
     with pytest.raises(LoginRequired):
         c.get("/x/result.txt", tmp_path / "result.txt")
     assert len(c.session.calls) == 1
+
+
+def test_https_get_single_try(tmp_path):
+    c = make_https(tmp_path, [FakeResponse(404, text=GLOBUS_404)] * 3, retry_attempts=3)
+    with pytest.raises(RemoteError) as err:
+        c.get("/x/result.txt", tmp_path / "result.txt", attempts=1)
+    assert "tries" not in str(err.value)
+    assert len(c.session.calls) == 1

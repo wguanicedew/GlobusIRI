@@ -332,7 +332,7 @@ def test_download_failed_then_monitor_retries_only_missing_files(env, monkeypatc
     https = services.https_client(None, None)
     real_get, missing = https.get, {"result.txt"}
 
-    def get(remote, local):
+    def get(remote, local, **kw):
         if remote.rsplit("/", 1)[-1] in missing:
             raise RemoteError(f"HTTPS GET {remote}: HTTP 404: No such file or directory")
         real_get(remote, local)
@@ -427,8 +427,10 @@ def _failing_downloads(names):
 
     https = services.https_client(None, None)
     real_get = https.get
+    https.tries = []  # (file name, attempts) of each get() call
 
-    def get(remote, local):
+    def get(remote, local, **kw):
+        https.tries.append((remote.rsplit("/", 1)[-1], kw.get("attempts")))
         if remote.rsplit("/", 1)[-1] in names:
             raise RemoteError(f"HTTPS GET {remote}: HTTP 404: No such file or directory")
         real_get(remote, local)
@@ -461,6 +463,73 @@ def test_download_failed_becomes_final_after_retries(env):
     assert len(https.gets) == gets                                 # no more attempts
     g.reopen("F1")                                                 # manual resume: counted again from 0
     assert g.run_state("F1").get("transfer_retries") is None
+
+
+def _fake_ls(iri, listing=None, error=None):
+    """iri.ls returning {"output": [{"name": ...}]} for `listing`, or raising `error`."""
+    iri.ls_calls = []
+
+    def ls(path, **kw):
+        iri.ls_calls.append(path)
+        if error:
+            raise error
+        return {"output": [{"name": n, "type": "file"} for n in listing]}
+
+    iri.ls = ls
+
+
+def test_download_of_file_missing_on_hpc_fails_final_at_once(env):
+    g, iri, gl = env
+    _fake_ls(iri, ["executable_batch", "F2_stdout.txt", "F2_stderr.txt"])  # no result.txt
+    https = _failing_downloads({"result.txt"})
+    r = _download_failed_run(g, iri, "F2")
+    assert r["status"] == workflow.FINAL_DOWNLOAD_FAILED and r["plugin_status"] == "finished"
+    assert "not retried" in r["message"] and "result.txt does not exist on the HPC" in r["message"]
+    assert "not in IRI ls of" in r["message"]
+    assert iri.ls_calls and iri.ls_calls[0].endswith("/F2")
+    assert list(r["steps"]["https_stageout"]["missing"]) == [iri.ls_calls[0] + "/result.txt"]
+    assert [t for t in https.tries if t[0] == "result.txt"] == [("result.txt", 1)]  # one try, then ls
+    gets = len(https.gets)
+    assert g.monitor(["F2"])["F2"]["status"] == workflow.FINAL_DOWNLOAD_FAILED
+    assert len(https.gets) == gets                                 # never retried
+
+
+def test_download_of_missing_run_dir_fails_final_at_once(env):
+    from globusiri.errors import RemoteError
+
+    g, iri, gl = env
+    _fake_ls(iri, error=RemoteError("IRI ls: HTTP 404: No such file or directory", status=404))
+    _failing_downloads({"result.txt"})
+    r = _download_failed_run(g, iri, "F3")
+    assert r["status"] == workflow.FINAL_DOWNLOAD_FAILED
+    assert "does not exist (IRI ls:" in r["message"]
+
+
+@pytest.mark.parametrize("listing,error", [
+    (["executable_batch", "result.txt"], None),   # file is there: the collection is just behind
+    ([], None),                                   # empty or unreadable listing: inconclusive
+    (None, "boom"),                               # ls itself failed: inconclusive
+])
+def test_download_failure_keeps_retrying_when_file_may_exist(env, listing, error):
+    from globusiri.errors import RemoteError
+
+    g, iri, gl = env
+    _fake_ls(iri, listing, RemoteError(f"IRI ls: HTTP 500: {error}", status=500) if error else None)
+    https = _failing_downloads({"result.txt"})
+    r = _download_failed_run(g, iri, "F4")
+    # one try, ls, then the client's usual retries (attempts=None)
+    assert [t for t in https.tries if t[0] == "result.txt"] == [("result.txt", 1), ("result.txt", None)]
+    assert r["status"] == workflow.DOWNLOAD_FAILED and "missing" not in r["steps"]["https_stageout"]
+    assert "run retries used 0/3" in r["message"]
+
+
+def test_ls_entry_names_accepts_facility_shapes():
+    from globusiri.staging.https import _entry_names
+
+    assert _entry_names({"output": [{"name": "a.txt"}, {"name": "/x/b.txt"}]}) == {"a.txt", "b.txt"}
+    assert _entry_names({"status": "completed", "result": {"output": [{"name": "c"}]}}) == {"c"}
+    assert _entry_names([{"path": "/d/e.txt"}]) == {"e.txt"}
+    assert _entry_names({}) == set()
 
 
 def test_monitor_all_retries_transfer_failed_runs_when_due(env):

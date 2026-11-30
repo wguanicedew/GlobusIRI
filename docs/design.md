@@ -473,7 +473,10 @@ A run's `status` is `active`, `finished`, `failed`, `cancelled`, `upload_failed`
 submitted) or downloaded (the job finished). `monitor()` redoes only that step and then
 continues (`workflow.RETRYABLE`). A run named explicitly is retried at once; a pass over all
 runs retries it after `defaults.transfer_retry_interval`. After `defaults.transfer_retries`
-failed retries, the run becomes `final_*` and is not retried again. `monitor()` without IDs
+failed retries, the run becomes `final_*` and is not retried again. A download whose file IRI `ls` shows is
+not on the HPC (the job finished without writing it) becomes `final_download_failed` at once
+(`https_staging.MissingChecker`, run right after a file's first failed GET); an inconclusive
+check keeps the retries. `monitor()` without IDs
 otherwise picks up only `active` runs. `clean()` removes runs that ended long ago
 (`workflow.CLEANABLE` by default). A step error that cannot be fixed by retrying (failed transfer, failed
 validation, config error, or a request the IRI API rejected, `RequestRejected`; see section 9)

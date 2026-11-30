@@ -66,18 +66,20 @@ class GlobusHttpsClient:
             raise LoginRequired(f"HTTPS {what} {url}: HTTP {resp.status_code}: {detail}", fix=self.token_source.fix)
         raise RemoteError(f"HTTPS {what} {url}: HTTP {resp.status_code}: {detail}", status=resp.status_code)
 
-    def _with_retries(self, what, url, send):
-        """send(), tried again after retry_sleep while it raises RemoteError (not LoginRequired)."""
-        for attempt in range(1, self.retry_attempts + 1):
+    def _with_retries(self, what, url, send, attempts=None):
+        """send(), tried again after retry_sleep while it raises RemoteError (not LoginRequired),
+        up to ``attempts`` (default retry_attempts) tries in all."""
+        attempts = max(1, int(attempts or self.retry_attempts))
+        for attempt in range(1, attempts + 1):
             try:
                 return send()
             except RemoteError as exc:
-                if attempt >= self.retry_attempts:
-                    if self.retry_attempts > 1:
+                if attempt >= attempts:
+                    if attempts > 1:
                         raise RemoteError(f"{exc} (failed {attempt} tries)", status=exc.status) from None
                     raise
                 log.warning("HTTPS %s %s failed (try %d/%d of this request): %s; retrying in %ss",
-                            what, url, attempt, self.retry_attempts, str(exc).splitlines()[0][:200], self.retry_sleep)
+                            what, url, attempt, attempts, str(exc).splitlines()[0][:200], self.retry_sleep)
                 time.sleep(self.retry_sleep)
 
     def put(self, local_file, hpc_path):
@@ -91,9 +93,10 @@ class GlobusHttpsClient:
                                   data_factory=lambda: open(local_file, "rb"))
         self._check(resp, "PUT", url)
 
-    def get(self, hpc_path, local_file):
+    def get(self, hpc_path, local_file, *, attempts=None):
+        """Download one file; ``attempts`` overrides retry_attempts (1: a single try)."""
         url = self.url(hpc_path)
-        self._with_retries("GET", url, lambda: self._get(url, local_file))
+        self._with_retries("GET", url, lambda: self._get(url, local_file), attempts)
 
     def _get(self, url, local_file):
         if self.debug:
