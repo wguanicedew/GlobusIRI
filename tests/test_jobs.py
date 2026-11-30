@@ -388,7 +388,11 @@ def test_script_file_used_verbatim(cfg, tmp_path, work, monkeypatch):
     assert job.script_file == str((work.jobs_dir / "perlmutter_script_job.sh").resolve())
     assert job.template_file is None
     sub, _ = jobs.prepare(cfg, job, site, "s1", tmp_path / "run")
-    assert (tmp_path / "run" / "executable_batch").read_text() == Path(job.script_file).read_text()
+    text = (tmp_path / "run" / "executable_batch").read_text()
+    # the script as written, plus a `cd <work_dir>` after its header (ALCF starts jobs in $HOME)
+    assert text.replace(jobs.workdir_block(sub.remote_dir), "", 1) == Path(job.script_file).read_text()
+    cd_line = f"cd {sub.remote_dir} || exit 1"
+    assert text.index("set -euo pipefail") > text.index(cd_line) > text.index("#!/bin/bash")
     assert sub.job_spec["resources"]["process_count"] == 4
     resumed, _ = resolve_job(cfg, snapshot_data=job.data)
     assert resumed.script_file == job.script_file
@@ -403,7 +407,8 @@ def test_script_file_no_rendering_and_stagein(cfg, tmp_path, work, monkeypatch):
     sub, _ = jobs.prepare(cfg, job, site, "s2", tmp_path / "run")
     text = (tmp_path / "run" / "executable_batch").read_text()
     assert "echo {work_dir} ${HOME}" in text  # not rendered
-    assert text.index("#SBATCH -q debug") < text.index("GLOBUSIRI_ARCHIVE=") < text.index("echo {work_dir}")
+    assert (text.index("#SBATCH -q debug") < text.index(f"cd {sub.remote_dir} || exit 1")
+            < text.index("GLOBUSIRI_ARCHIVE=") < text.index("echo {work_dir}"))
     assert sub.archived == ["words.txt"]
 
 

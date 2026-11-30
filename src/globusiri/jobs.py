@@ -18,6 +18,7 @@ import logging
 import os
 import posixpath
 import secrets
+import shlex
 import stat
 import tarfile
 import time
@@ -219,6 +220,16 @@ def stagein_block(work_dir, archive=INPUT_ARCHIVE):
     return "\n" + STAGEIN_SNIPPET.format_map(SafeDict(work_dir=work_dir, inputArchive=archive))
 
 
+def workdir_block(work_dir):
+    """Shell lines that cd into the run directory; inserted into every script_file job.
+
+    Some IRI sites do not start the job in the job_spec ``directory`` (ALCF Crux's PBS starts
+    it in $HOME), so a script_file job would otherwise write its outputs to the wrong place.
+    """
+    return ("\n# ---- globusiri: run in the job's work directory ----\n"
+            f"cd {shlex.quote(work_dir)} || exit 1\n")
+
+
 def _check_input_name(name):
     parts = name.split("/")
     if name.startswith("/") or ".." in parts or "" in parts or name in (EXECUTABLE, INPUT_ARCHIVE):
@@ -332,13 +343,16 @@ def prepare(config, job, site, run_id, run_dir):
     archive = (build_input_archive(local_inputs, run_dir / INPUT_ARCHIVE)
                if local_inputs and job.archive_inputs else None)
     if job.script_file:
-        # a ready job script: uploaded as written, no placeholder rendering
+        # a ready job script: no placeholder rendering; a `cd <work_dir>` (and, with an input
+        # archive, the stage-in block) is inserted after its header
         text = Path(job.script_file).read_text(encoding="utf-8")
         if not text.startswith("#!"):
             raise ConfigError(f"script_file {job.script_file} must start with a #! line")
         handles_stagein = INPUT_ARCHIVE in text  # the script extracts the archive itself
-        script = write_script(text, run_dir / EXECUTABLE,
-                              stagein=stagein_block(ph["work_dir"]) if archive and not handles_stagein else None)
+        block = workdir_block(ph["work_dir"])
+        if archive and not handles_stagein:
+            block += stagein_block(ph["work_dir"])
+        script = write_script(text, run_dir / EXECUTABLE, stagein=block)
     else:
         template = config.paths.find_template(job.template_file)
         # Templates extract the archive themselves via STAGEIN_SNIPPET ({inputArchive}); for any

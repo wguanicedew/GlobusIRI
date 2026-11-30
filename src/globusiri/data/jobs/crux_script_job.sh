@@ -1,7 +1,8 @@
 #!/bin/bash
 # A ready-made job script, used through `script_file` in crux_script_job.yaml.
-# It is uploaded exactly as written: no {placeholder} rendering and no GLOBUSIRI_* variables.
-# On Crux, IRI (PBS) runs it ONCE on the first node, in the run directory; the script starts
+# It is uploaded as written (no {placeholder} rendering, no GLOBUSIRI_* variables), except that
+# globusiri inserts `cd <run directory>` after this header: Crux's PBS starts jobs in $HOME.
+# On Crux, IRI (PBS) runs it ONCE on the first node; the script starts
 # the ranks itself with Cray PALS mpiexec. Crux's IRI ignores the job file's
 # n_process_per_node, so the rank layout is set here.
 set -euo pipefail

@@ -1,5 +1,6 @@
 # Run a job script you wrote yourself, instead of rendering a template.
-# script_file is uploaded as executable_batch exactly as written ({...} is not substituted).
+# script_file is uploaded as executable_batch as written ({...} is not substituted), with a
+# `cd <run directory>` inserted after its header.
 # A relative path is looked up in the current directory, next to this job file, then in WORK_DIR.
 #   globusiri submit --job perlmutter_script_job.yaml
 #   globusiri submit --job perlmutter_script_job.yaml --set script_file=/path/to/my_job.sh

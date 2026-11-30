@@ -1,7 +1,8 @@
 #!/bin/bash
 # A ready-made job script, used through `script_file` in perlmutter_script_job.yaml.
-# It is uploaded exactly as written: no {placeholder} rendering. IRI starts it in the run
-# directory (<remote.work_dir>/<run_id>) with the resources from the job file.
+# It is uploaded as written (no {placeholder} rendering), except that globusiri inserts
+# `cd <run directory>` (<remote.work_dir>/<run_id>) after this header. IRI starts it with the
+# resources from the job file.
 # NERSC's IRI starts it under srun, once per rank (n_node x n_process_per_node copies), so
 # do not call srun here: a nested srun waits for CPUs the ranks already hold.
 set -euo pipefail

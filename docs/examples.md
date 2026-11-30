@@ -93,7 +93,8 @@ globusiri clean --older-than 7d --remote   # also the run directories on the HPC
 [`perlmutter_script_job.yaml`](../src/globusiri/data/jobs/perlmutter_script_job.yaml) sets
 `script_file: perlmutter_script_job.sh` instead of `template_file`. The
 [script](../src/globusiri/data/jobs/perlmutter_script_job.sh) is uploaded as `executable_batch`
-exactly as written; `{...}` is not substituted. IRI starts the script in the run directory with the
+as written; `{...}` is not substituted. GlobusIRI inserts `cd <run directory>` after the
+script's header (ALCF Crux starts jobs in `$HOME`), and IRI starts the script with the
 job file's `resources`. On Perlmutter, NERSC's IRI starts it with `srun`, once per rank
 (`n_node × n_process_per_node` copies), so **on Perlmutter, do not call `srun` in the job script**; see below.
 
