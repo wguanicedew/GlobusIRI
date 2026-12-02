@@ -11,6 +11,11 @@ globusiri init
 globusiri paths
 ```
 
+> **Perlmutter: ask NERSC for IRI access first.** Submitting jobs to Perlmutter through IRI
+> needs permission from the NERSC site admins. Ask them to enable IRI job submission for your
+> NERSC user and the project (allocation) the jobs charge to. Without it, logging in and
+> refreshing tokens can still work, but submissions are rejected.
+
 For each site you use, log in once and refresh the access tokens. Shell examples need IRI
 and HTTPS tokens, since they download logs/results; the transfer example also needs E2E.
 

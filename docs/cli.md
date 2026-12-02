@@ -158,6 +158,11 @@ globusiri job list    SITE [--historical] [--limit N]
 globusiri job cleanup SITE RUN_ID
 ```
 
+> **Perlmutter needs IRI permission.** Before submitting jobs to Perlmutter through IRI, ask the
+> NERSC site admins to enable IRI job submission for your NERSC user and the project
+> (allocation) the jobs charge to. Without it, `login`, `refresh` and `validate` can still
+> succeed, but `job submit` and `submit` are rejected.
+
 The job file supplies the template, resources, and inputs (see
 [configuration.md: Job files](configuration.md#job-files)). `SITE` defaults to the job file's
 `site`. `--set` overrides one key for this submission only, for example
