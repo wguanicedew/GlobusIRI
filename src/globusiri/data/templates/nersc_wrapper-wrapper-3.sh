@@ -148,7 +148,9 @@ echo "lsetup -q rucio xrootd davix psutil logstash" >> myEnv.sh
 echo "export ALRB_CONT_CHOME=$SCRATCH/container/apptainer/" >> myEnv.sh
 echo "export MACHINEFEATURES="$MACHINEFEATURES >> myEnv.sh
 # echo "export GTAG=https://portal.nersc.gov/cfs/m2616/PanDA_logs/slurm-"$SLURM_JOB_ID".out" >> myEnv.sh
-echo "export GTAG=https://portal.nersc.gov/cfs/m2616/PanDA_logs/IRI/${HARVESTER_WORKER_ID}/${HARVESTER_WORKER_ID}_stdout.txt" >> myEnv.sh
+# echo "export GTAG=https://portal.nersc.gov/cfs/m2616/PanDA_logs/IRI/${HARVESTER_WORKER_ID}/${HARVESTER_WORKER_ID}_stdout.txt" >> myEnv.sh
+# GTAG: the worker's stdout URL, exported by the job template (e.g. harvester's logBaseURL)
+echo "export GTAG=$GTAG" >> myEnv.sh
 echo [$(date -u "+%m-%d-%y %H:%M:%S %Z")] "Container enviromental setup file (myEnv.sh) - "
 cat myEnv.sh
 echo
