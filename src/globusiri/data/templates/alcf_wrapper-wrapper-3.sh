@@ -187,6 +187,8 @@ export HTTP_PROXY=http://proxy.alcf.anl.gov:3128
 export HTTPS_PROXY=http://proxy.alcf.anl.gov:3128
 export http_proxy=http://proxy.alcf.anl.gov:3128
 export https_proxy=http://proxy.alcf.anl.gov:3128
+# keep pandaserver.cern.ch: the pilot otherwise replaces it with one server behind the alias (e.g. aipanda095.cern.ch)
+export PILOT_KEEP_SERVER_ALIAS=1
 # proxy.alcf.anl.gov blocks CONNECT to the panda servers (403 ERR_ACCESS_DENIED),
 # so route them direct instead of through the proxy.
 # export NO_PROXY="pandaserver.cern.ch,aipanda090.cern.ch,${NO_PROXY}"
