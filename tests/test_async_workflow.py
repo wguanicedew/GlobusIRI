@@ -14,7 +14,7 @@ import os
 
 import pytest
 
-from globusiri import services, workflow
+from globusiri import jobs, services, workflow
 from globusiri.api import GlobusIRI
 from globusiri.errors import ConfigError
 from globusiri.staging import e2e as e2e_staging
@@ -587,3 +587,58 @@ def test_https_stageout_local_dir(env, tmp_path):
     assert len(local) == 3 and all(os.path.dirname(p) == str(want) and os.path.isfile(p) for p in local)
     assert any(p.endswith("/result.txt") for p in local)
     assert not any(g.config.paths.run_dir("L1").glob("*.txt"))
+
+
+def _serve_output_archive(env, members):
+    """FakeHttps.get serves a real tar.gz with ``members`` for the output archive."""
+    import io
+    import tarfile
+
+    https = services.https_client(None, None)
+    real_get = https.get
+
+    def get(remote, local, **kw):
+        if remote.endswith("/" + jobs.OUTPUT_ARCHIVE):
+            https.gets.append(remote)
+            with tarfile.open(local, "w:gz") as tar:
+                for name in members:
+                    data = f"content of {name}".encode()
+                    info = tarfile.TarInfo(name)
+                    info.size = len(data)
+                    tar.addfile(info, io.BytesIO(data))
+        else:
+            real_get(remote, local, **kw)
+
+    https.get = get
+    return https
+
+
+def test_archive_outputs_downloads_and_extracts_one_archive(env):
+    g, iri, gl = env
+    https = _serve_output_archive(env, ["result.txt", "out/b.txt"])
+    g.submit("perlmutter_hello_job.yaml", run_id="AO1", validate=False,
+             set=["archive_outputs=true", "staging.https_stageout={stdout_stderr: true, files: [result.txt, out/b.txt]}"])
+    iri.states = ["completed"]
+    r = g.monitor(["AO1"])["AO1"]
+    assert r["status"] == "finished", r.get("message")
+    run_dir = g.config.paths.run_dir("AO1")
+    assert (run_dir / "result.txt").read_text() == "content of result.txt"
+    assert (run_dir / "b.txt").read_text() == "content of out/b.txt"
+    assert not (run_dir / jobs.OUTPUT_ARCHIVE).exists()  # removed once extracted
+    gets = [p.rsplit("/", 1)[-1] for p in https.gets]
+    assert jobs.OUTPUT_ARCHIVE in gets and "result.txt" not in gets and "b.txt" not in gets
+    files = r["steps"]["https_stageout"]["files"]
+    assert any(k.endswith("/out/b.txt") and v == str(run_dir / "b.txt") for k, v in files.items())
+
+
+def test_archive_outputs_file_not_packed_is_final(env):
+    g, iri, gl = env
+    _serve_output_archive(env, ["result.txt"])
+    g.submit("perlmutter_hello_job.yaml", run_id="AO2", validate=False,
+             set=["archive_outputs=true", "staging.https_stageout={stdout_stderr: false, files: [result.txt, gone.txt]}"])
+    iri.states = ["completed"]
+    r = g.monitor(["AO2"])["AO2"]
+    assert r["status"] == workflow.FINAL_DOWNLOAD_FAILED, r.get("message")
+    assert "gone.txt" in r["message"] and "did not pack it" in r["message"]
+    run_dir = g.config.paths.run_dir("AO2")
+    assert (run_dir / "result.txt").is_file() and (run_dir / jobs.OUTPUT_ARCHIVE).is_file()

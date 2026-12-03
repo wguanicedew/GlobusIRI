@@ -7,7 +7,10 @@
 # Authors:
 # - Wen Guan, <wen.guan@cern.ch>, 2026
 
+import os
+import shutil
 import subprocess
+import tarfile
 from pathlib import Path
 
 import pytest
@@ -507,3 +510,46 @@ def test_archive_inputs_false_no_block_inserted(cfg, tmp_path, work):
 def test_archive_inputs_must_be_bool(cfg):
     with pytest.raises(ConfigError, match="archive_inputs must be true or false"):
         resolve_job(cfg, "perlmutter_hello_job.yaml", overrides=["archive_inputs=maybe"])
+
+
+def test_archive_outputs_inserts_stageout_block(cfg, tmp_path, work):
+    job, site = resolve_job(cfg, "crux_mpi_job.yaml",
+                            overrides=["archive_outputs=true", "staging.https_stageout.files=[ranks.txt, 'out/b c.txt']"])
+    sub, _ = jobs.prepare(cfg, job, site, "o1", tmp_path / "run")
+    text = (tmp_path / "run" / "executable_batch").read_text()
+    assert sub.output_archive == jobs.OUTPUT_ARCHIVE and sub.archived_outputs == ["ranks.txt", "out/b c.txt"]
+    assert "for GLOBUSIRI_OUT_F in ranks.txt 'out/b c.txt'; do" in text
+    assert "trap 'GLOBUSIRI_OUT_RC=$?; globusiri_pack_outputs; exit $GLOBUSIRI_OUT_RC' EXIT" in text
+    assert text.index("# ---- output stage-out") < text.index("mpiexec")
+
+
+def test_archive_outputs_off_by_default(cfg, tmp_path, work):
+    job, site = resolve_job(cfg, "crux_mpi_job.yaml")
+    assert job.archive_outputs is False
+    sub, _ = jobs.prepare(cfg, job, site, "o2", tmp_path / "run")
+    assert sub.output_archive is None and sub.archived_outputs == []
+    assert "output stage-out" not in (tmp_path / "run" / "executable_batch").read_text()
+
+
+def test_archive_outputs_rejects_bad_names(cfg, tmp_path, work):
+    with pytest.raises(ConfigError, match="archive_outputs must be true or false"):
+        resolve_job(cfg, "crux_mpi_job.yaml", overrides=["archive_outputs=maybe"])
+    job, site = resolve_job(cfg, "crux_mpi_job.yaml",
+                            overrides=["archive_outputs=true", "staging.https_stageout.files=[../x]"])
+    with pytest.raises(ConfigError, match="cannot be archived"):
+        jobs.prepare(cfg, job, site, "o3", tmp_path / "run")
+
+
+@pytest.mark.skipif(not shutil.which("bash") or not shutil.which("tar"), reason="needs bash and tar")
+@pytest.mark.parametrize("shell", ["bash", "sh"])
+def test_stageout_block_packs_outputs_on_failure(tmp_path, shell):
+    run = tmp_path / "run"
+    run.mkdir()
+    script = tmp_path / "job.sh"
+    script.write_text("#!/bin/sh\nset -eu\n" + jobs.stageout_block(str(run), ["a.txt", "sub/b c.txt", "missing.txt"])
+                      + f"cd '{run}'\nmkdir -p sub\necho a > a.txt\necho b > 'sub/b c.txt'\nexit 3\n")
+    p = subprocess.run([shell, str(script)], capture_output=True, text=True, env={"PATH": os.environ["PATH"]})
+    assert p.returncode == 3, p.stderr  # the job's exit code is kept
+    assert "missing.txt not found" in p.stderr
+    with tarfile.open(run / jobs.OUTPUT_ARCHIVE) as tar:
+        assert sorted(tar.getnames()) == ["a.txt", "sub/b c.txt"]

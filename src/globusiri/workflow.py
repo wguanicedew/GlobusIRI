@@ -32,9 +32,11 @@ import logging
 import os
 import posixpath
 import shutil
+import tarfile
 import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
+from pathlib import Path
 
 import yaml
 
@@ -484,6 +486,11 @@ def _step_https_stageout(ctx):
         _, ctx.report = jobs.status(ctx.iri, ctx.site, ctx.state.step("submit")["job_id"])
     h = ctx.job.https_stageout
     files = h.get("files") or []
+    sub = _submission(ctx)
+    # archive_outputs: the job packed `files` into one archive; download it instead, then extract
+    archived = list(sub.archived_outputs or []) if sub.output_archive else []
+    if archived:
+        files = [f for f in files if f not in archived] + [sub.output_archive]
     local_dir = download_dir(ctx.config, ctx.job, ctx.run_id)
     # a failed GET is checked with IRI ls at once: a file not on the HPC is not retried
     log_root = ctx.site.remote_log_dir(ctx.run_id).rstrip("/") + "/"
@@ -494,7 +501,7 @@ def _step_https_stageout(ctx):
         res = https_staging.stageout_job_logs(ctx.https, ctx.report, ctx.site, local_dir, run_id=ctx.run_id,
                                               extra_files=files, missing_check=check)
     else:
-        remote_dir = _submission(ctx).remote_dir
+        remote_dir = sub.remote_dir
         res = {}
         for path in (posixpath.join(remote_dir, f) for f in files):
             try:
@@ -505,8 +512,10 @@ def _step_https_stageout(ctx):
     previous = ctx.state.step("https_stageout").get("files") or {}
     res = {k: (previous[k] if v == "skipped" and k in previous and not str(previous[k]).startswith("error") else v)
            for k, v in res.items()}
+    not_packed = _extract_output_archive(ctx, sub, archived, local_dir, res) if archived else {}
     errors = {k: v for k, v in res.items() if str(v).startswith("error")}
     missing = {k: v for k, v in check.missing.items() if k in errors}
+    missing.update(not_packed)
     # failed downloads do not stop the run: later steps go on, and the run ends download_failed
     # (final_download_failed at once if a file does not exist on the HPC at all)
     extra = {"missing": missing} if missing else {}
@@ -518,6 +527,35 @@ def _step_https_stageout(ctx):
     for remote, why in missing.items():
         ctx.echo(f"  {remote}: does not exist on the HPC: {why}")
     return True
+
+
+def _extract_output_archive(ctx, sub, archived, local_dir, res):
+    """Extract the downloaded output archive into local_dir; record each archived file in
+    ``res`` under its remote path. Returns {remote: reason} of the files the job did not pack
+    (they were missing on the HPC when the job ended, so a retry cannot help). The archive is
+    removed once every file is extracted."""
+    remote_archive = posixpath.join(sub.remote_dir, sub.output_archive)
+    local_archive = Path(local_dir) / sub.output_archive
+    if str(res.get(remote_archive)).startswith("error") or not local_archive.is_file():
+        return {}  # the archive download failed (and is reported as such)
+    try:
+        got = https_staging.extract_outputs(local_archive, archived, local_dir)
+    except (tarfile.TarError, OSError) as exc:
+        local_archive.unlink(missing_ok=True)  # a broken download: fetch it again on a retry
+        res[remote_archive] = f"error: cannot extract {local_archive}: {exc}"
+        return {}
+    not_packed = {}
+    for name, local in got.items():
+        remote = posixpath.join(sub.remote_dir, name)
+        if local:
+            res[remote] = local
+        else:
+            res[remote] = f"error: not in {sub.output_archive}"
+            not_packed[remote] = f"the job did not pack it into {sub.output_archive} (not found when the job ended)"
+    if not not_packed:
+        local_archive.unlink(missing_ok=True)
+        res[remote_archive] = f"extracted into {local_dir}"
+    return not_packed
 
 
 def _final(ctx):

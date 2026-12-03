@@ -405,7 +405,7 @@ These run the same steps as `run`, without ever waiting on a transfer or a job. 
 | upload | after stage-in | — | `executable_batch` and the input archive uploaded, `executable_batch` is 0755 |
 | submit | after upload | — | IRI returned a job ID |
 | monitor | after submit | IRI job state | `finished`, `failed` or `cancelled` |
-| https_stageout | job ended | — | stdout/stderr (and `files`) downloaded |
+| https_stageout | job ended | — | stdout/stderr (and `files`, or with `archive_outputs: true` their one archive, then extracted) downloaded |
 | e2e_stageout | job `finished` and stage-out files | Globus task status | every task `SUCCEEDED` |
 | cleanup | job `finished`, and the job file enables it | Globus delete task | stage-in files deleted, run dirs removed |
 

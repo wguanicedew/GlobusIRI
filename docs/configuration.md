@@ -320,6 +320,7 @@ globusiri run        --job my_4node_job.yaml --set resources.duration=2h
 | `staging.e2e.stagein.manifest`, `.rucio`, `.files` | Transfer into the HPC before submission (e.g. input ROOT files). `files` is an inline list of `"SRC DST [SCOPE[:NAME]]"` strings or `{src, dst[, rucio_deterministic][, scope][, name]}` maps; HPC-side paths are mount paths. A Rucio-deterministic entry's `DST` is a directory and the file goes to its Rucio deterministic path below it, named `NAME` or the basename of `SRC` (see [cli.md](cli.md#globus-e2e-staging)). The three sources are combined. Used only when `enabled` is true | preparator |
 | `staging.e2e.rucio_deterministic`, `staging.e2e.scope` | `rucio_deterministic: false` (default): each `DST` is the destination file. `true`: each `DST` is a directory, and the file goes to its Rucio deterministic path below it, under `scope` (required). The `stagein`/`stageout` sections and each `files` entry can override both | — |
 | `staging.e2e.stageout.manifest`, `.rucio`, `.files` | Transfer out of the HPC after the job finished successfully. Same forms as stage-in. Used only when `enabled` is true | stager |
+| `archive_outputs` | `false` (default): each `staging.https_stageout.files` entry is downloaded on its own. `true`: the job packs them into one `globusiri_outputs.tar.gz` when it exits, which is downloaded and extracted locally. See [Output archive](#output-archive) | — |
 | `staging.https_stageout.stdout_stderr`, `.files` | Files to download after the job ends, into `<WORK_DIR>/runs/<run_id>/` | monitor `download_logs` |
 | `staging.https_stageout.local_dir` | Local directory the downloads go to. A relative path is resolved against WORK_DIR, and `{run_id}` is replaced. Default `null` means `<WORK_DIR>/runs/<run_id>/` | worker log directory |
 | `cleanup.remote_run_dir` | `true` makes `run` remove `<remote.work_dir>/<run_id>` (and `<remote.log_dir>/<run_id>`) with IRI `rm` at the end. Default `false` | sweeper |
@@ -397,6 +398,36 @@ is an archive to extract. The Harvester pilot template `perlmutter_iri_submit_te
 runs, for example after a `cd` or a module load that has to come first. Copy it unchanged from
 `shell_job_template.sh` into a template. In a `script_file`, extract `globusiri_inputs.tar.gz`
 yourself instead, because placeholders are not rendered there.
+
+### Output archive
+
+`staging.https_stageout.files` (paths relative to the run dir) are downloaded after the job ends.
+How they travel depends on `archive_outputs`:
+
+- `false` (the default): each file is downloaded on its own, one HTTPS request per file.
+- `true`: the job packs the files into one `globusiri_outputs.tar.gz` in the run dir when it
+  exits. GlobusIRI downloads that one archive, extracts the files into the download directory
+  (each as `<basename>`, as with direct downloads), and then deletes the local archive.
+  stdout/stderr are still downloaded on their own, because the scheduler writes them after the
+  script ends.
+
+Set it in the job file, or for one submission with `--set archive_outputs=true`.
+
+GlobusIRI inserts an output stage-out block after the script's header (the same place as the
+input stage-in block). It sets an `EXIT` trap, so the files are packed however the script ends
+(normal end, `exit`, a `set -e` failure), and the script's exit code is kept:
+
+- Each rank marks `.globusiri_ranks/<rank>.started` when it starts and `<rank>.done` when it
+  exits. Rank 0 waits until every rank that started has finished, then packs the files. It waits
+  at most `$GLOBUSIRI_STAGEOUT_TIMEOUT` seconds (default 1800). When the script runs only once,
+  only rank 0 exists, so it packs at once.
+- A listed file that does not exist is left out, with a message on stderr. GlobusIRI then marks
+  the file `error: not in globusiri_outputs.tar.gz`, and the run ends `final_download_failed`
+  without retries, because the file was missing on the HPC. In that case the local archive is
+  kept.
+- The block is not inserted if the template or `script_file` already mentions
+  `globusiri_outputs.tar.gz`. Then the script has to create the archive itself.
+- A template or script that sets its own `EXIT` trap replaces this one.
 
 After the block, the script sees the inputs as plain files in the run dir. Placeholders such as
 `{pandaTokenFilename}` still resolve to the remote name.

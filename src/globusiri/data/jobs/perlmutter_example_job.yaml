@@ -37,6 +37,10 @@ inputs:
 #   GLOBUSIRI_ARCHIVE block extracts (rank 0; the other ranks wait). Templates without that
 #   block get it inserted after their header. Fewer uploads for many input files.
 archive_inputs: false
+# false: each staging.https_stageout.files entry is downloaded on its own;
+# true: the job packs them into one globusiri_outputs.tar.gz when it exits, which globusiri
+#   downloads and extracts locally (see docs/configuration.md#output-archive).
+archive_outputs: false
 panda_auth_origin: atlas.pilot
 
 # Which tokens this job needs (used by `globusiri validate --job` and by `run`):

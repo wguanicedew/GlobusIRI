@@ -22,7 +22,7 @@ import yaml
 from .config import parse_duration
 from .errors import ConfigError
 
-TOP_LEVEL_KEYS = {"site", "name", "template_file", "script_file", "template_vars", "resources", "inputs", "archive_inputs", "panda_auth_origin", "staging", "cleanup", "log"}
+TOP_LEVEL_KEYS = {"site", "name", "template_file", "script_file", "template_vars", "resources", "inputs", "archive_inputs", "archive_outputs", "panda_auth_origin", "staging", "cleanup", "log"}
 LAUNCHERS = (None, "single", "mpirun", "srun", "aprun", "jsrun")
 
 DEFAULT_JOB = {
@@ -43,6 +43,9 @@ DEFAULT_JOB = {
     # false: each input is uploaded as its own file;
     # true: inputs travel as one tar.gz that the job script extracts (rank 0, other ranks wait)
     "archive_inputs": False,
+    # false: each staging.https_stageout.files entry is downloaded on its own;
+    # true: the job packs them into one tar.gz when it exits, which is downloaded and extracted locally
+    "archive_outputs": False,
     "panda_auth_origin": "",
     "staging": {
         # rucio_deterministic: DSTs are directories, files go to their Rucio deterministic path
@@ -145,6 +148,10 @@ class Job:
         return bool(self.data.get("archive_inputs", False))
 
     @property
+    def archive_outputs(self):
+        return bool(self.data.get("archive_outputs", False))
+
+    @property
     def panda_auth_origin(self):
         return self.data.get("panda_auth_origin") or ""
 
@@ -185,6 +192,8 @@ class Job:
         self.duration  # validates format
         if not isinstance(self.data.get("archive_inputs", False), bool):
             raise ConfigError("archive_inputs must be true or false")
+        if not isinstance(self.data.get("archive_outputs", False), bool):
+            raise ConfigError("archive_outputs must be true or false")
         if not self.e2e_enabled:
             for direction in ("stagein", "stageout"):
                 spec = self.e2e.get(direction) or {}

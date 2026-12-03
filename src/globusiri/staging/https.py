@@ -15,6 +15,8 @@ Remote paths are HPC mount paths; the client maps them through the site's https.
 import logging
 import os
 import posixpath
+import shutil
+import tarfile
 from pathlib import Path
 
 from ..errors import GlobusIriError, LoginRequired, RemoteError
@@ -78,6 +80,29 @@ def stageout(https, remote_files, local_dir, *, skip_existing=True, missing_chec
         os.chmod(dest, 0o644)
         result[remote] = str(dest)
     return result
+
+
+def extract_outputs(archive, names, local_dir):
+    """Extract the members ``names`` (run-dir-relative paths) of an output archive into
+    local_dir, each as local_dir/<basename> like a direct download. Returns {name: local path
+    or None if the archive does not hold it}. Only regular files named in ``names`` are written,
+    so the archive cannot write anywhere else."""
+    local_dir = Path(local_dir)
+    local_dir.mkdir(parents=True, exist_ok=True)
+    wanted = {posixpath.normpath(n): n for n in names}
+    out = {n: None for n in names}
+    with tarfile.open(archive, "r:gz") as tar:
+        for member in tar:
+            name = wanted.get(posixpath.normpath(member.name))
+            if name is None or not member.isfile():
+                continue
+            dest = local_dir / posixpath.basename(name)
+            src = tar.extractfile(member)
+            with src, open(dest, "wb") as fh:
+                shutil.copyfileobj(src, fh)
+            os.chmod(dest, 0o644)
+            out[name] = str(dest)
+    return out
 
 
 def job_stdio_paths(job_report, site, run_id=None):
