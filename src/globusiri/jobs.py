@@ -133,6 +133,12 @@ def placeholders(job, site, run_id, local_inputs):
     # the input archive's remote name, or "" when the job has no inputs (see STAGEIN_SNIPPET)
     ph["inputArchive"] = INPUT_ARCHIVE if local_inputs and job.archive_inputs else ""
     ph.update(job.template_vars)
+    # archive_outputs for templates that pack the outputs themselves (they mention OUTPUT_ARCHIVE,
+    # so stageout_block is not inserted): "true"/"false", and the files to pack, space separated
+    # (relative to the run dir; "" unless archive_outputs). Set after template_vars, so they
+    # always match the job.
+    ph["archiveOutputs"] = "true" if job.archive_outputs else "false"
+    ph["outputFiles"] = " ".join(output_files(job))
     return ph
 
 
